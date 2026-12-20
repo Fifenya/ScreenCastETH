@@ -22,14 +22,14 @@ def _draw(img):
     # скруглённый тёмный фон
     r = int(W * 0.18)
     d.rounded_rectangle([m, m, W - m, H - m], radius=r,
-                        fill=(24, 30, 42, 255),
-                        outline=(70, 130, 220, 255), width=max(2, W // 64))
+                        fill=(46, 43, 61, 255),
+                        outline=(124, 111, 230, 255), width=max(2, W // 64))
 
     # левый экран (основной ПК)
     def screen(box, accent):
         x0, y0, x1, y1 = box
         d.rounded_rectangle(box, radius=max(2, W // 48),
-                            fill=(16, 20, 28, 255), outline=accent,
+                            fill=(34, 31, 48, 255), outline=accent,
                             width=max(2, W // 96))
         d.rectangle([x0 + W // 32, y1 - W // 24, x1 - W // 32,
                      y1 - W // 32], fill=tuple(accent) + (255,))
@@ -39,31 +39,31 @@ def _draw(img):
     cx = W // 2
     cy = int(H * 0.42)
     screen((cx - w1 - int(W * 0.06), cy - h1 // 2, cx - int(W * 0.06),
-            cy + h1 // 2), (110, 170, 255))
+            cy + h1 // 2), (150, 138, 240))
     screen((cx + int(W * 0.06), cy - h1 // 2,
-            cx + int(W * 0.06) + w1, cy + h1 // 2), (80, 220, 160))
+            cx + int(W * 0.06) + w1, cy + h1 // 2), (111, 207, 166))
 
     # стрелка-поток Ethernet между экранами
     ay = int(cy)
     ax0 = int(cx - W * 0.045)
     ax1 = int(cx + W * 0.045)
     aw = max(3, W // 40)
-    d.line([(ax0, ay), (ax1 - aw * 2, ay)], fill=(255, 200, 90, 255), width=aw)
+    d.line([(ax0, ay), (ax1 - aw * 2, ay)], fill=(232, 180, 92, 255), width=aw)
     d.polygon([(ax1, ay), (ax1 - aw * 3, ay - aw * 2),
-               (ax1 - aw * 3, ay + aw * 2)], fill=(255, 200, 90, 255))
+               (ax1 - aw * 3, ay + aw * 2)], fill=(232, 180, 92, 255))
 
     # точки-пакеты на линии
     for i in range(3):
         px = ax0 + (ax1 - ax0) * (i + 1) // 4
         d.ellipse([px - aw // 2, ay - aw - 4, px + aw // 2, ay - 4],
-                  fill=(255, 200, 90, 255))
+                  fill=(232, 180, 92, 255))
     return img
 
 
 def icon_paths():
     base = cfg_mod.config_dir()
-    return (os.path.join(base, "app_icon.png"),
-            os.path.join(base, "app_icon.ico"))
+    return (os.path.join(base, "app_icon_v2.png"),
+            os.path.join(base, "app_icon_v2.ico"))
 
 
 def ensure_icons():

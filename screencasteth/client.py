@@ -98,7 +98,7 @@ class CastClient(object):
             except (ConnectionError, OSError, ValueError) as e:
                 self.stats.last_error = str(e)
                 self.stats.connected = False
-                self.log(u"Связь с %s потеряна: %s" % (host, e))
+                self.log(u"Связь с %s прервалась: %s" % (host, e))
             if self._stop.is_set():
                 break
             if not self.cfg.get("auto_reconnect", True):
@@ -106,7 +106,7 @@ class CastClient(object):
             self._stop.wait(2.0)   # пауза перед переподключением
 
     def _session(self, host, port):
-        self.log(u"Подключение к %s:%d ..." % (host, port))
+        self.log(u"Подключаемся к %s:%d…" % (host, port))
         sock = socket.create_connection((host, port), timeout=5)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         cs = CountedSocket(sock)
@@ -124,7 +124,7 @@ class CastClient(object):
             self.stats.server_name = welcome.get("server", "")
             self.stats.connected = True
             self._connected_evt.set()
-            self.log(u"Соединение установлено с %s." % self.stats.server_name)
+            self.log(u"Подключились к %s." % self.stats.server_name)
             self._recv_loop(cs)
         finally:
             cs.close()

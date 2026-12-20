@@ -94,10 +94,10 @@ class CastServer(object):
             srv.settimeout(1.0)
             self._sock = srv
             self.stats.started_at = time.time()
-            self.log(u"Сервер запущен, ожидание HP 530 на %s:%d ..." % (host, port))
+            self.log(u"Трансляция началась, ждём второй ноутбук (%s:%d)" % (host, port))
         except OSError as e:
             self.stats.last_error = str(e)
-            self.log(u"Ошибка запуска сервера: %s" % e)
+            self.log(u"Не получилось начать трансляцию: %s" % e)
             return
 
         try:
@@ -116,7 +116,7 @@ class CastServer(object):
                 pass
             self._sock = None
             self.stats.connected = False
-            self.log(u"Сервер остановлен.")
+            self.log(u"Трансляция остановлена.")
 
     def _serve_client(self, conn, addr):
         conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -126,7 +126,7 @@ class CastServer(object):
             self._client = cs
         self.stats.connected = True
         self.stats.client_addr = "%s:%d" % addr
-        self.log(u"HP 530 подключён: %s:%d" % addr)
+        self.log(u"Второй ноутбук подключился: %s:%d" % addr)
 
         capturer = cap.ScreenCapturer(
             monitor_index=self.cfg.get("monitor_index", 1),
@@ -154,7 +154,7 @@ class CastServer(object):
                 self._stream_loop(cs, capturer)
         except (ConnectionError, OSError, ValueError) as e:
             self.stats.last_error = str(e)
-            self.log(u"Соединение прервано: %s" % e)
+            self.log(u"Связь прервалась: %s" % e)
         finally:
             self.capturer = None
             cs.send_bye()
@@ -162,7 +162,7 @@ class CastServer(object):
             with self._lock:
                 self._client = None
             self.stats.connected = False
-            self.log(u"Клиент отключился.")
+            self.log(u"Второй ноутбук отключился.")
 
     def _stream_loop(self, cs, capturer):
         seq = 0
@@ -190,7 +190,7 @@ class CastServer(object):
             try:
                 jpeg, sw, sh, ow, oh = capturer.capture_jpeg()
             except Exception as e:
-                self.log(u"Ошибка захвата: %s" % e)
+                self.log(u"Не удалось снять экран: %s" % e)
                 time.sleep(0.2)
                 continue
 

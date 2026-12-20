@@ -31,7 +31,7 @@ DEFAULTS = {
     "fullscreen": True,         # показывать на весь экран HP
     "hide_mouse": True,         # прятать мышь в полноэкранном окне
     "theme": "dark",            # dark | light
-    "accent": "#2e86de",        # цвет акцента интерфейса
+    "accent": "#7c6fe6",        # цвет акцента интерфейса
     "ui_scale": 1.0,            # визуальный масштаб интерфейса приложения
                                 # (НЕ влияет на системный масштаб Windows)
 
@@ -91,6 +91,8 @@ def load():
                             pass
         except (OSError, ValueError):
             pass
+        if str(cfg.get("accent", "")).lower() == "#2e86de":
+            cfg["accent"] = DEFAULTS["accent"]   # прежний синий -> новый мягкий
         return cfg
 
 
