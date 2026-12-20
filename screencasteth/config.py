@@ -38,6 +38,7 @@ DEFAULTS = {
     # --- Прочее ---
     "show_fps_overlay": True,   # счётчик FPS в углу окна клиента
     "last_test_target": "",     # хост последнего теста подключения
+    "auto_update": True,        # проверять обновления при запуске
 }
 
 _lock = threading.Lock()

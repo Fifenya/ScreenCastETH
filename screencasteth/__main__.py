@@ -23,6 +23,28 @@ def cli_test(host, port):
     return 0 if good else 1
 
 
+def cli_update():
+    from . import updater
+    try:
+        info = updater.check()
+        if info is None:
+            print("Установлена последняя версия.")
+            return 0
+        print("Найдена версия %s, скачиваю..." % info.version)
+        if not updater.can_self_update():
+            print("Автозамена доступна только в .exe. Скачайте вручную: %s"
+                  % info.page)
+            return 2
+        dest = updater.download_target()
+        updater.download(info, dest)
+        updater.apply_and_restart(dest, restart=False)
+        print("Обновлено до %s." % info.version)
+        return 0
+    except updater.UpdateError as e:
+        print("Ошибка: %s" % e)
+        return 1
+
+
 def headless_role(args):
     """Сервер/клиент без GUI (для проверки связки на одном ПК или в CI)."""
     import time as _t
@@ -78,7 +100,28 @@ def main(argv=None):
     p.add_argument("--test", nargs="?", const="", metavar="IP",
                    help="тест подключения из консоли")
     p.add_argument("--port", type=int, default=None, help="TCP-порт")
+    p.add_argument("--version", action="store_true",
+                   help="показать версию и выйти")
+    p.add_argument("--selfcheck", action="store_true",
+                   help="проверить, что все модули на месте (для CI)")
+    p.add_argument("--update", action="store_true",
+                   help="проверить и установить обновление из консоли")
     args = p.parse_args(argv)
+
+    if args.version:
+        from . import APP_NAME, __version__
+        print("%s %s" % (APP_NAME, __version__))
+        return 0
+
+    if args.selfcheck:
+        import tkinter  # noqa: F401
+        from PIL import Image, ImageTk, ImageDraw  # noqa: F401
+        from . import gui, updater, server, client, nettest  # noqa: F401
+        print("selfcheck OK")
+        return 0
+
+    if args.update:
+        return cli_update()
 
     if args.port:
         from . import config as cfg_mod

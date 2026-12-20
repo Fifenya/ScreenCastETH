@@ -20,6 +20,8 @@ from tkinter import ttk, messagebox
 from . import config as cfg_mod
 from . import icons
 from . import nettest
+from . import updater
+from . import __version__
 from .client import CastClient
 from .server import CastServer
 
@@ -54,6 +56,9 @@ class App(object):
         self._photo = None
         self._log_queue = []
         self._test_running = False
+        self._update_info = None
+        self._update_busy = False
+        updater.cleanup_old()
 
         root.title("ScreenCastETH — второй монитор по Ethernet")
         root.geometry("%dx%d" % (int(860 * self.cfg["ui_scale"]),
@@ -70,6 +75,8 @@ class App(object):
             self.after(400, self.toggle_server)
         elif self.cfg.get("start_role") == "client":
             self.after(400, self._autostart_client)
+        if self.cfg.get("auto_update") and updater.can_self_update():
+            self.after(3000, lambda: self.check_update(silent=True))
 
         root.protocol("WM_DELETE_WINDOW", self.on_close)
 
@@ -140,10 +147,13 @@ class App(object):
         nb.add(self.tab_params, text="  Параметры  ")
         nb.add(self.tab_design, text="  Дизайн  ")
         nb.add(self.tab_test, text="  Тест подключения  ")
+        self.tab_update = ttk.Frame(nb)
+        nb.add(self.tab_update, text="  Обновление  ")
         self._build_tab_conn()
         self._build_tab_params()
         self._build_tab_design()
         self._build_tab_test()
+        self._build_tab_update()
 
     # ------------------------------------------------ tab: connection --
     def _build_tab_conn(self):
@@ -504,6 +514,150 @@ class App(object):
                 "255.0) → на Asus запустите Сервер → здесь нажмите «Начать тест».")
         ttk.Label(f, text=hint, wraplength=int(760 * self.cfg["ui_scale"]),
                   justify="left").pack(anchor="w", padx=14, pady=(0, 10))
+
+    # ------------------------------------------------ tab: update --
+    def _build_tab_update(self):
+        f = ttk.Frame(self.tab_update)
+        f.pack(fill="both", expand=True)
+        card = ttk.Frame(f, style="Card.TFrame")
+        card.pack(fill="x", padx=12, pady=12)
+
+        ttk.Label(card, text="Установленная версия: %s" % __version__,
+                  style="Card.TLabel").pack(anchor="w", padx=10, pady=(10, 2))
+        self.lbl_update = ttk.Label(card, text="Проверка ещё не выполнялась",
+                                    style="Card.TLabel", wraplength=int(
+                                        700 * self.cfg["ui_scale"]),
+                                    justify="left")
+        self.lbl_update.pack(anchor="w", padx=10, pady=2)
+        self.pb_update = ttk.Progressbar(card, mode="determinate",
+                                         maximum=100)
+        self.pb_update.pack(fill="x", padx=10, pady=6)
+
+        row = ttk.Frame(card)
+        row.pack(fill="x", padx=10, pady=(2, 10))
+        self.btn_check = ttk.Button(row, text="🔄 Проверить обновления",
+                                    command=lambda: self.check_update(False))
+        self.btn_check.pack(side="left")
+        self.btn_install = ttk.Button(row, text="⬇ Установить и перезапустить",
+                                      style="Accent.TButton",
+                                      command=self.install_update,
+                                      state="disabled")
+        self.btn_install.pack(side="left", padx=10)
+
+        self.v_auto_update = tk.BooleanVar(value=self.cfg.get("auto_update",
+                                                              True))
+        ttk.Checkbutton(f, text="Проверять обновления при запуске",
+                        variable=self.v_auto_update,
+                        command=self._toggle_auto_update).pack(
+            anchor="w", padx=14, pady=4)
+        if not updater.can_self_update():
+            ttk.Label(f, text="Запущено из исходников: доступна только "
+                      "проверка, автозамена работает в собранном .exe.",
+                      wraplength=int(760 * self.cfg["ui_scale"]),
+                      justify="left").pack(anchor="w", padx=14, pady=4)
+
+    def _toggle_auto_update(self):
+        self.cfg["auto_update"] = bool(self.v_auto_update.get())
+        cfg_mod.save(self.cfg)
+
+    def _set_update_text(self, text):
+        self.lbl_update.configure(text=text)
+
+    def check_update(self, silent=False):
+        if self._update_busy:
+            return
+        self._update_busy = True
+        self.btn_check.configure(state="disabled")
+        if not silent:
+            self._set_update_text("Проверяю…")
+
+        def worker():
+            info, err = None, None
+            try:
+                info = updater.check()
+            except updater.UpdateError as e:
+                err = str(e)
+
+            def done():
+                self._update_busy = False
+                self.btn_check.configure(state="normal")
+                self._update_info = info
+                if err:
+                    if not silent:
+                        self._set_update_text(err)
+                elif info is None:
+                    if not silent:
+                        self._set_update_text("Установлена последняя версия.")
+                else:
+                    self._set_update_text(
+                        "Доступна версия %s.\n%s" % (
+                            info.version, (info.notes or "").strip()[:500]))
+                    self.btn_install.configure(state="normal")
+                    if silent:
+                        self.log_line(u"Доступно обновление %s — вкладка "
+                                      u"«Обновление»" % info.version)
+                        self.nb.select(self.tab_update)
+            self.after(0, done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def install_update(self):
+        info = self._update_info
+        if info is None or self._update_busy:
+            return
+        if not updater.can_self_update():
+            messagebox.showinfo("Обновление", "Автозамена доступна только в "
+                                ".exe.\nСкачайте вручную: %s" % info.page)
+            return
+        if (self.server or self.client) and not messagebox.askyesno(
+                "Обновление", "Трансляция будет остановлена. Продолжить?"):
+            return
+        self._update_busy = True
+        self.btn_install.configure(state="disabled")
+        self.btn_check.configure(state="disabled")
+
+        def progress(done, total):
+            pct = (done * 100.0 / total) if total else 0
+            self.after(0, lambda: (
+                self.pb_update.configure(value=pct),
+                self._set_update_text("Скачиваю %s: %d%%" % (info.version,
+                                                              pct))))
+
+        def worker():
+            err = None
+            dest = updater.download_target()
+            try:
+                updater.download(info, dest, progress=progress)
+            except updater.UpdateError as e:
+                err = str(e)
+
+            def done():
+                if err:
+                    self._update_busy = False
+                    self.btn_check.configure(state="normal")
+                    self.btn_install.configure(state="normal")
+                    self._set_update_text(err)
+                    return
+                self._finish_update(dest)
+            self.after(0, done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _finish_update(self, dest):
+        try:
+            if self.server:
+                self.server.stop()
+            if self.client:
+                self.client.stop()
+            self.server = self.client = None
+            updater.apply_and_restart(dest)
+        except updater.UpdateError as e:
+            self._update_busy = False
+            self.btn_check.configure(state="normal")
+            self.btn_install.configure(state="normal")
+            self._set_update_text(str(e))
+            return
+        self.on_close()
 
     def run_test(self):
         if self._test_running:

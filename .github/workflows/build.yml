@@ -1,0 +1,85 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # нужно для создания релиза
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # 3.12 — последняя версия Python, поддерживающая Windows 8.1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-build.txt
+
+      - run: python -m pip install -r requirements-build.txt
+
+      # Версия релиза:
+      #   тег vX.Y.Z      -> X.Y.Z
+      #   push в main     -> MAJOR.MINOR из screencasteth/__init__.py + номер сборки
+      #   pull request    -> версия из файла (релиз не создаётся)
+      - name: Set version
+        run: |
+          python - <<'PY'
+          import os, re
+          p = "screencasteth/__init__.py"
+          s = open(p, encoding="utf-8").read()
+          cur = re.search(r'__version__ = "([^"]+)"', s).group(1)
+          ref = os.environ["GITHUB_REF"]
+          if ref.startswith("refs/tags/v"):
+              ver = ref[len("refs/tags/v"):]
+          elif os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+              ver = cur
+          else:
+              major, minor = cur.split(".")[:2]
+              ver = "%s.%s.%s" % (major, minor, os.environ["GITHUB_RUN_NUMBER"])
+          s = re.sub(r'__version__ = "[^"]+"', '__version__ = "%s"' % ver, s)
+          open(p, "w", encoding="utf-8").write(s)
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write("VERSION=%s\n" % ver)
+          print("version", ver)
+          PY
+
+      - run: python build.py
+
+      - name: Smoke test
+        run: |
+          out=$(dist/ScreenCastETH-cli.exe --version)
+          echo "$out"
+          [ "$out" = "ScreenCastETH $VERSION" ]
+          dist/ScreenCastETH-cli.exe --selfcheck
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScreenCastETH-${{ env.VERSION }}
+          path: dist/*.exe
+
+      - name: Publish release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            gh release upload "v$VERSION" dist/*.exe --clobber
+          else
+            gh release create "v$VERSION" dist/*.exe \
+              --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
+          fi
