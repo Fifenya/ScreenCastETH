@@ -85,7 +85,8 @@ def headless_role(args):
     return 1
 
 
-def main(argv=None):
+def main(argv=None, role=None):
+    """role: None — обе роли (run.py); "server"/"client" — отдельные приложения."""
     p = argparse.ArgumentParser(prog="ScreenCastETH",
                                 description="Второй монитор по Ethernet "
                                             "(Asus FX80 -> HP ProBook 530)")
@@ -102,8 +103,8 @@ def main(argv=None):
     p.add_argument("--port", type=int, default=None, help="TCP-порт")
     p.add_argument("--version", action="store_true",
                    help="показать версию и выйти")
-    p.add_argument("--selfcheck", action="store_true",
-                   help="проверить, что все модули на месте (для CI)")
+    p.add_argument("--selfcheck", nargs="?", const="-", metavar="FILE",
+                   help="проверить модули и записать результат в FILE (для CI)")
     p.add_argument("--update", action="store_true",
                    help="проверить и установить обновление из консоли")
     args = p.parse_args(argv)
@@ -113,12 +114,26 @@ def main(argv=None):
         print("%s %s" % (APP_NAME, __version__))
         return 0
 
+    if role:                       # отдельное приложение: только GUI своей роли
+        args.server = args.client = None
+        args.gui_server = args.gui_client = None
+
     if args.selfcheck:
-        import tkinter  # noqa: F401
-        from PIL import Image, ImageTk, ImageDraw  # noqa: F401
-        from . import gui, updater, server, client, nettest  # noqa: F401
-        print("selfcheck OK")
-        return 0
+        from . import __version__
+        try:
+            import tkinter  # noqa: F401
+            from PIL import Image, ImageTk, ImageDraw  # noqa: F401
+            from . import gui, updater, server, client, nettest  # noqa: F401
+            text = "OK %s %s" % (role or "both", __version__)
+            code = 0
+        except Exception as e:     # noqa: BLE001
+            text, code = "FAIL %r" % (e,), 1
+        if args.selfcheck == "-":
+            print(text)
+        else:                      # у оконного .exe нет консоли — пишем в файл
+            with open(args.selfcheck, "w", encoding="utf-8") as f:
+                f.write(text)
+        return code
 
     if args.update:
         return cli_update()
@@ -153,7 +168,7 @@ def main(argv=None):
             c["start_role"] = "client"
             c["client_host"] = args.gui_client
         cfg_mod.save(c)
-    gui_main()
+    gui_main(role)
     return 0
 
 

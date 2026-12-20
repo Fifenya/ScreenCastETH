@@ -42,6 +42,13 @@ DEFAULTS = {
 }
 
 _lock = threading.Lock()
+_profile = ""   # "" | "server" | "client" — у каждой роли свой файл настроек
+
+
+def set_profile(role):
+    """Раздельные настройки для Server/Client (удобно, если оба на одном ПК)."""
+    global _profile
+    _profile = role or ""
 
 
 def config_dir():
@@ -54,7 +61,8 @@ def config_dir():
 
 
 def config_path():
-    return os.path.join(config_dir(), "settings.json")
+    name = "settings-%s.json" % _profile if _profile else "settings.json"
+    return os.path.join(config_dir(), name)
 
 
 def load():

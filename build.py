@@ -1,14 +1,16 @@
 # -*- coding: utf-8 -*-
 """Сборка ScreenCastETH в .exe (PyInstaller).
 
-    python build.py            # GUI-версия (без консоли) + консольная версия
-    python build.py --gui-only # только ScreenCastETH.exe
-    python build.py --onedir   # папка вместо одного файла (быстрее старт)
-    python build.py --clean    # удалить build/, dist/ и временные файлы
+    python build.py              # оба приложения
+    python build.py --only server   # только Server (или: client)
+    python build.py --onedir     # папка вместо одного файла (быстрее старт)
+    python build.py --clean      # удалить build/, dist/ и временные файлы
 
-Результат: dist/ScreenCastETH.exe (окно) и dist/ScreenCastETH-cli.exe (консоль:
---server / --client IP / --test). Собирать нужно на Windows; для Windows 8.1
-используйте Python 3.9–3.12 (3.13+ требует Windows 10).
+Результат в dist/:
+    ScreenCastETH-Server.exe  — для Asus FX80 (основной ПК, источник экрана)
+    ScreenCastETH-Client.exe  — для HP ProBook 530 (второй монитор)
+Собирать нужно на Windows; для Windows 8.1 используйте Python 3.9–3.12
+(3.13+ требует Windows 10).
 """
 
 import argparse
@@ -67,7 +69,13 @@ def make_version_file():
     return VERSION_FILE
 
 
-def run_pyinstaller(name, windowed, onedir, icon, version):
+APPS = {
+    "server": ("ScreenCastETH-Server", "run_server.py"),
+    "client": ("ScreenCastETH-Client", "run_client.py"),
+}
+
+
+def run_pyinstaller(name, script, onedir, icon, version):
     cmd = [
         sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean",
         "--name", name,
@@ -75,7 +83,7 @@ def run_pyinstaller(name, windowed, onedir, icon, version):
         "--workpath", os.path.join(BUILD_DIR, name),
         "--specpath", BUILD_DIR,
         "--onedir" if onedir else "--onefile",
-        "--windowed" if windowed else "--console",
+        "--windowed",
         "--icon", icon,
         # модули импортируются лениво внутри функций — подстрахуемся
         "--hidden-import", "PIL.ImageTk",
@@ -88,7 +96,7 @@ def run_pyinstaller(name, windowed, onedir, icon, version):
     ]
     if sys.platform.startswith("win"):
         cmd += ["--version-file", version]
-    cmd.append(os.path.join(ROOT, "run.py"))
+    cmd.append(os.path.join(ROOT, script))
     print(u">>> " + u" ".join(cmd))
     subprocess.check_call(cmd, cwd=ROOT)
 
@@ -109,8 +117,8 @@ def main():
         except Exception:
             pass
     ap = argparse.ArgumentParser(description="Сборка ScreenCastETH (PyInstaller)")
-    ap.add_argument("--gui-only", action="store_true",
-                    help="не собирать консольную версию")
+    ap.add_argument("--only", choices=sorted(APPS),
+                    help="собрать только одно приложение")
     ap.add_argument("--onedir", action="store_true",
                     help="собрать папкой, а не одним .exe")
     ap.add_argument("--clean", action="store_true",
@@ -135,9 +143,9 @@ def main():
 
     icon = make_icon()
     version = make_version_file()
-    run_pyinstaller(APP_NAME, True, args.onedir, icon, version)
-    if not args.gui_only:
-        run_pyinstaller(APP_NAME + "-cli", False, args.onedir, icon, version)
+    for role in ([args.only] if args.only else ["server", "client"]):
+        name, script = APPS[role]
+        run_pyinstaller(name, script, args.onedir, icon, version)
 
     print("\nГотово. Результат в: " + DIST_DIR)
     for item in sorted(os.listdir(DIST_DIR)):

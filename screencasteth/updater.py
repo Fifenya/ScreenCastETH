@@ -63,7 +63,7 @@ def asset_name():
     """Имя файла в релизе = имя запущенного .exe (GUI или CLI)."""
     if is_frozen():
         return os.path.basename(exe_path())
-    return APP_NAME + ".exe"
+    return APP_NAME + "-Server.exe"
 
 
 def _open(url, timeout):

@@ -46,10 +46,20 @@ THEMES = {
 }
 
 
+ROLE_TITLES = {
+    "server": u"ScreenCastETH Server — Asus FX80 (основной ПК)",
+    "client": u"ScreenCastETH Client — HP ProBook 530 (второй монитор)",
+    None: u"ScreenCastETH — второй монитор по Ethernet",
+}
+
+
 class App(object):
-    def __init__(self, root):
+    def __init__(self, root, role=None):
         self.root = root
+        self.role = role          # "server" | "client" | None (обе роли)
+        cfg_mod.set_profile(role)
         self.cfg = cfg_mod.clamp_cfg(cfg_mod.load())
+        self.cb_host = self.cb_chost = self.cb_monitor = None
         self.server = None
         self.client = None
         self.view_window = None
@@ -61,7 +71,7 @@ class App(object):
         self._update_busy = False
         updater.cleanup_old()
 
-        root.title("ScreenCastETH — второй монитор по Ethernet")
+        root.title(ROLE_TITLES[role])
         root.geometry("%dx%d" % (int(860 * self.cfg["ui_scale"]),
                                  int(640 * self.cfg["ui_scale"])))
         root.minsize(680, 480)
@@ -72,9 +82,12 @@ class App(object):
         self._refresh_monitors()
         self._tick()
 
-        if self.cfg.get("start_role") == "server":
+        start = role or self.cfg.get("start_role")
+        if role and self.cfg.get("start_role") != role:
+            start = None          # у фиксированной роли автозапуск — по галочке
+        if start == "server":
             self.after(400, self.toggle_server)
-        elif self.cfg.get("start_role") == "client":
+        elif start == "client":
             self.after(400, self._autostart_client)
         if self.cfg.get("auto_update") and updater.can_self_update():
             self.after(3000, lambda: self.check_update(silent=True))
@@ -84,6 +97,14 @@ class App(object):
     # ------------------------------------------------ base helpers --
     def after(self, ms, fn):
         return self.root.after(ms, fn)
+
+    @property
+    def is_server(self):
+        return self.role in (None, "server")
+
+    @property
+    def is_client(self):
+        return self.role in (None, "client")
 
     def T(self):
         return THEMES[self.cfg.get("theme", "dark")]
@@ -155,13 +176,15 @@ class App(object):
         nb.add(self.tab_conn, text="  Подключение  ")
         nb.add(self.tab_params, text="  Параметры  ")
         nb.add(self.tab_design, text="  Дизайн  ")
-        nb.add(self.tab_test, text="  Тест подключения  ")
+        if self.is_client:     # тест канала запускают с HP (клиента)
+            nb.add(self.tab_test, text="  Тест подключения  ")
         self.tab_update = ttk.Frame(nb)
         nb.add(self.tab_update, text="  Обновление  ")
         self._build_tab_conn()
         self._build_tab_params()
         self._build_tab_design()
-        self._build_tab_test()
+        if self.is_client:
+            self._build_tab_test()
         self._build_tab_update()
 
     # ------------------------------------------------ tab: connection --
@@ -171,7 +194,9 @@ class App(object):
         top.pack(fill="x", padx=10, pady=(10, 4))
 
         c1 = ttk.LabelFrame(top, text=" Asus FX80 — основной ПК (Сервер) ")
-        c1.pack(side="left", fill="both", expand=True, padx=(0, 6))
+        if self.is_server:
+            c1.pack(side="left", fill="both", expand=True,
+                    padx=(0, 6) if self.is_client else 0)
         self.btn_server = ttk.Button(c1, text="▶ Запустить сервер",
                                      style="Accent.TButton",
                                      command=self.toggle_server)
@@ -183,7 +208,9 @@ class App(object):
         self.lbl_server_info.pack(anchor="w", padx=8, pady=(0, 8))
 
         c2 = ttk.LabelFrame(top, text=" HP ProBook 530 — второй монитор (Клиент) ")
-        c2.pack(side="left", fill="both", expand=True, padx=(6, 0))
+        if self.is_client:
+            c2.pack(side="left", fill="both", expand=True,
+                    padx=(6, 0) if self.is_server else 0)
         self.btn_client = ttk.Button(c2, text="▶ Подключиться",
                                      style="Accent.TButton",
                                      command=self.toggle_client)
@@ -202,6 +229,16 @@ class App(object):
 
         bf = ttk.Frame(f)
         bf.pack(fill="x", padx=10, pady=(0, 10))
+        if self.role:
+            self.v_autostart = tk.BooleanVar(
+                value=self.cfg.get("start_role") == self.role)
+            ttk.Checkbutton(
+                bf, text=u"Запускать %s сразу при старте программы" % (
+                    u"трансляцию" if self.role == "server" else
+                    u"подключение"),
+                variable=self.v_autostart,
+                command=self._set_start_role).pack(side="right")
+            return
         self.cb_autostart = ttk.Combobox(
             bf, width=10, state="readonly",
             values=["нет", "сервер", "клиент"], **self.opts["entry"])
@@ -214,8 +251,11 @@ class App(object):
         ttk.Label(bf, text="Запускать сразу:").pack(side="right", padx=6)
 
     def _set_start_role(self):
-        rev = {"сервер": "server", "клиент": "client"}
-        self.cfg["start_role"] = rev.get(self.cb_autostart.get(), "")
+        if self.role:
+            self.cfg["start_role"] = self.role if self.v_autostart.get() else ""
+        else:
+            rev = {"сервер": "server", "клиент": "client"}
+            self.cfg["start_role"] = rev.get(self.cb_autostart.get(), "")
         cfg_mod.save(self.cfg)
         self.log_line(u"Роль автозапуска: %s" %
                       (self.cfg["start_role"] or u"выключена"))
@@ -274,54 +314,65 @@ class App(object):
         self.v_autocon = tk.BooleanVar(value=self.cfg["auto_connect"])
 
         row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=(10, 2))
-        ttk.Label(row, text="TCP-порт (оба ПК)", style="Card.TLabel",
-                  width=26).pack(side="left")
+        ttk.Label(row, text="TCP-порт (одинаковый на обоих ПК)",
+                  style="Card.TLabel", width=30).pack(side="left")
         ttk.Entry(row, textvariable=self.v_port, width=10,
                   **self.opts["entry"]).pack(side="left")
 
-        row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=2)
-        ttk.Label(row, text="Слушать на адресе (сервер)", style="Card.TLabel",
-                  width=26).pack(side="left")
-        self.cb_host = ttk.Combobox(row, textvariable=self.v_host, width=24,
-                                    values=["0.0.0.0"], **self.opts["entry"])
-        self.cb_host.pack(side="left")
+        if self.is_server:
+            row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=2)
+            ttk.Label(row, text="Слушать на адресе", style="Card.TLabel",
+                      width=30).pack(side="left")
+            self.cb_host = ttk.Combobox(row, textvariable=self.v_host,
+                                        width=24, values=["0.0.0.0"],
+                                        **self.opts["entry"])
+            self.cb_host.pack(side="left")
+            ttk.Button(row, text="Мои IP…", command=self.show_my_ips)\
+                .pack(side="left", padx=6)
 
-        row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=2)
-        ttk.Label(row, text="IP сервера (для клиента)", style="Card.TLabel",
-                  width=26).pack(side="left")
-        self.cb_chost = ttk.Combobox(row, textvariable=self.v_chost, width=24,
-                                     values=[], **self.opts["entry"])
-        self.cb_chost.pack(side="left")
-        ttk.Button(row, text="Мои IP…", command=self.show_my_ips)\
-            .pack(side="left", padx=6)
+        if self.is_client:
+            row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=2)
+            ttk.Label(row, text="IP сервера (компьютер Asus)",
+                      style="Card.TLabel", width=30).pack(side="left")
+            self.cb_chost = ttk.Combobox(row, textvariable=self.v_chost,
+                                         width=24, values=[],
+                                         **self.opts["entry"])
+            self.cb_chost.pack(side="left")
+            if not self.is_server:
+                ttk.Button(row, text="Мои IP…", command=self.show_my_ips)\
+                    .pack(side="left", padx=6)
 
-        self._spin(card, "Частота кадров, fps", self.v_fps, 1, 60)
-        self._spin(card, "Качество JPEG (10–95)", self.v_quality, 10, 95)
-        self._spin(card, "Масштаб передачи", self.v_scale, 0.25, 1.0, 0.05,
-                   fmt="1.0 = родное разрешение экрана Asus")
+        if self.is_server:
+            self._spin(card, "Частота кадров, fps", self.v_fps, 1, 60)
+            self._spin(card, "Качество JPEG (10–95)", self.v_quality, 10, 95)
+            self._spin(card, "Масштаб передачи", self.v_scale, 0.25, 1.0, 0.05,
+                       fmt="1.0 = родное разрешение экрана Asus")
 
-        row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=2)
-        ttk.Label(row, text="Транслируемый монитор", style="Card.TLabel",
-                  width=26).pack(side="left")
-        self.cb_monitor = ttk.Combobox(row, textvariable=self.v_monitor,
-                                       width=30, state="readonly",
-                                       values=[], **self.opts["entry"])
-        self.cb_monitor.pack(side="left")
-        ttk.Button(row, text="Обновить список",
-                   command=self._refresh_monitors).pack(side="left", padx=6)
+            row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=2)
+            ttk.Label(row, text="Транслируемый монитор", style="Card.TLabel",
+                      width=30).pack(side="left")
+            self.cb_monitor = ttk.Combobox(row, textvariable=self.v_monitor,
+                                           width=30, state="readonly",
+                                           values=[], **self.opts["entry"])
+            self.cb_monitor.pack(side="left")
+            ttk.Button(row, text="Обновить список",
+                       command=self._refresh_monitors).pack(side="left",
+                                                            padx=6)
 
-        ttk.Checkbutton(card, text="Все экраны одним изображением",
-                        variable=self.v_capture_all,
-                        style="Card.TCheckbutton").pack(anchor="w",
-                                                        padx=10, pady=2)
-        ttk.Checkbutton(card, text="Показывать курсор мыши",
-                        variable=self.v_cursor,
-                        style="Card.TCheckbutton").pack(anchor="w",
-                                                        padx=10, pady=2)
-        ttk.Checkbutton(card, text="Клиент подключается автоматически",
-                        variable=self.v_autocon,
-                        style="Card.TCheckbutton").pack(anchor="w",
-                                                        padx=10, pady=(2, 10))
+            ttk.Checkbutton(card, text="Все экраны одним изображением",
+                            variable=self.v_capture_all,
+                            style="Card.TCheckbutton").pack(anchor="w",
+                                                            padx=10, pady=2)
+            ttk.Checkbutton(card, text="Показывать курсор мыши",
+                            variable=self.v_cursor,
+                            style="Card.TCheckbutton").pack(anchor="w",
+                                                            padx=10, pady=2)
+        if self.is_client:
+            ttk.Checkbutton(card, text="Подключаться к серверу автоматически",
+                            variable=self.v_autocon,
+                            style="Card.TCheckbutton").pack(anchor="w",
+                                                            padx=10, pady=2)
+        ttk.Frame(card, style="Card.TFrame", height=8).pack()
 
         btns = ttk.Frame(f); btns.pack(fill="x", padx=12)
         ttk.Button(btns, text="💾 Сохранить параметры",
@@ -380,24 +431,27 @@ class App(object):
                             command=self.rebuild_theme).pack(side="left",
                                                              padx=4)
 
-        row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=2)
-        ttk.Label(row, text="Вписывание в экран HP", style="Card.TLabel",
-                  width=26).pack(side="left")
-        for txt, val in (("Вписать (поля)", "fit"),
-                         ("Заполнить (обрезка)", "fill"),
-                         ("Растянуть", "stretch")):
-            ttk.Radiobutton(row, text=txt, value=val, variable=self.v_fit,
-                            command=self.apply_design).pack(side="left",
-                                                            padx=4)
+        if self.is_client:
+            row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=2)
+            ttk.Label(row, text="Вписывание в экран HP", style="Card.TLabel",
+                      width=26).pack(side="left")
+            for txt, val in (("Вписать (поля)", "fit"),
+                             ("Заполнить (обрезка)", "fill"),
+                             ("Растянуть", "stretch")):
+                ttk.Radiobutton(row, text=txt, value=val, variable=self.v_fit,
+                                command=self.apply_design).pack(side="left",
+                                                                padx=4)
 
-        row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=2)
-        ttk.Label(row, text="Цвет фона полей", style="Card.TLabel",
-                  width=26).pack(side="left")
-        ttk.Entry(row, textvariable=self.v_bg, width=10,
-                  **self.opts["entry"]).pack(side="left")
-        self.swatch = tk.Canvas(row, width=24, height=20, highlightthickness=0)
-        self.swatch.pack(side="left", padx=6)
-        ttk.Button(row, text="Выбрать…", command=self.pick_bg).pack(side="left")
+            row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=2)
+            ttk.Label(row, text="Цвет фона полей", style="Card.TLabel",
+                      width=26).pack(side="left")
+            ttk.Entry(row, textvariable=self.v_bg, width=10,
+                      **self.opts["entry"]).pack(side="left")
+            self.swatch = tk.Canvas(row, width=24, height=20,
+                                    highlightthickness=0)
+            self.swatch.pack(side="left", padx=6)
+            ttk.Button(row, text="Выбрать…",
+                       command=self.pick_bg).pack(side="left")
 
         row = ttk.Frame(card); row.pack(fill="x", padx=10, pady=2)
         ttk.Label(row, text="Акцентный цвет", style="Card.TLabel",
@@ -410,18 +464,22 @@ class App(object):
         self._spin(card, "Масштаб интерфейса", self.v_uiscale, 0.75, 2.0, 0.05,
                    fmt="(только окно приложения, не система)")
 
-        ttk.Checkbutton(card, text="Полноэкранный режим на HP",
-                        variable=self.v_full,
-                        style="Card.TCheckbutton").pack(anchor="w", padx=10,
-                                                        pady=2)
-        ttk.Checkbutton(card, text="Скрывать курсор в полноэкранном режиме",
-                        variable=self.v_hidemouse,
-                        style="Card.TCheckbutton").pack(anchor="w", padx=10,
-                                                        pady=2)
-        ttk.Checkbutton(card, text="Показывать FPS/пинг в углу экрана HP",
-                        variable=self.v_overlay,
-                        style="Card.TCheckbutton").pack(anchor="w", padx=10,
-                                                        pady=(2, 10))
+        if self.is_client:
+            ttk.Checkbutton(card, text="Полноэкранный режим на HP",
+                            variable=self.v_full,
+                            style="Card.TCheckbutton").pack(anchor="w",
+                                                            padx=10, pady=2)
+            ttk.Checkbutton(card, text="Скрывать курсор в полноэкранном режиме",
+                            variable=self.v_hidemouse,
+                            style="Card.TCheckbutton").pack(anchor="w",
+                                                            padx=10, pady=2)
+            ttk.Checkbutton(card, text="Показывать FPS/пинг в углу экрана HP",
+                            variable=self.v_overlay,
+                            style="Card.TCheckbutton").pack(anchor="w",
+                                                            padx=10,
+                                                            pady=(2, 10))
+        else:
+            ttk.Frame(card, style="Card.TFrame", height=8).pack()
 
         btns = ttk.Frame(f); btns.pack(fill="x", padx=12)
         ttk.Button(btns, text="💾 Применить дизайн", style="Accent.TButton",
@@ -712,13 +770,16 @@ class App(object):
             mons = []
         vals = ["№%d  %dx%d  (%s)" % (m.index, m.width, m.height, m.name)
                 for m in mons] or ["№1 (не удалось определить)"]
-        self.cb_monitor["values"] = vals
         idx = min(max(1, self._monitor_from_combo()), len(vals))
-        self.cb_monitor.current(idx - 1)
+        if self.cb_monitor is not None:
+            self.cb_monitor["values"] = vals
+            self.cb_monitor.current(idx - 1)
         # дополнить комбобоксы адресами
         ips = [ip for _, ip in nettest.local_ipv4_addresses()]
-        self.cb_host["values"] = ["0.0.0.0"] + ips
-        self.cb_chost["values"] = ips
+        if self.cb_host is not None:
+            self.cb_host["values"] = ["0.0.0.0"] + ips
+        if self.cb_chost is not None:
+            self.cb_chost["values"] = ips
 
     def _monitor_from_combo(self):
         # в комбобоксе текст вида "№2  1920x1080  (имя)" или просто "2"
@@ -986,9 +1047,9 @@ class ViewWindow(object):
             pass
 
 
-def main():
+def main(role=None):
     root = tk.Tk()
-    App(root)
+    App(root, role=role)
     root.mainloop()
 
 

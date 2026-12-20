@@ -4,7 +4,8 @@
 Asus FX80 (сервер, захват без изменения масштаба) -> CAT5e UTP -> HP ProBook 530
 (клиент, изображение подгоняется под экран HP). Windows 8.1+.
 
-Запуск GUI:  python run.py
+Запуск GUI (обе роли, для разработки):  python run.py
+Отдельные приложения:  python run_server.py (Asus) | python run_client.py (HP)
 CLI:         python run.py --server | --client IP | --test [IP]
 """
 

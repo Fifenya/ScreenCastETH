@@ -62,12 +62,17 @@ jobs:
 
       - run: python build.py
 
+      # Оконные .exe не пишут в консоль — результат проверки идёт в файл
       - name: Smoke test
         run: |
-          out=$(dist/ScreenCastETH-cli.exe --version)
-          echo "$out"
-          [ "$out" = "ScreenCastETH $VERSION" ]
-          dist/ScreenCastETH-cli.exe --selfcheck
+          for role in Server Client; do
+            rm -f "check-$role.txt"
+            "dist/ScreenCastETH-$role.exe" --selfcheck "check-$role.txt" &
+            for i in $(seq 1 60); do [ -s "check-$role.txt" ] && break; sleep 1; done
+            out=$(cat "check-$role.txt")
+            echo "$role: $out"
+            [ "$out" = "OK $(echo $role | tr A-Z a-z) $VERSION" ]
+          done
 
       - uses: actions/upload-artifact@v4
         with:
