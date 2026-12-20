@@ -12,6 +12,7 @@
 системный масштаб Windows не изменяется.
 """
 
+import re
 import threading
 import time
 import tkinter as tk
@@ -119,8 +120,16 @@ class App(object):
         s.configure("TButton", padding=[int(10 * u), int(5 * u)])
         s.configure("TCheckbutton", background=t["card"], foreground=t["fg"])
         s.map("TCheckbutton", background=[("active", t["card"])])
-        s.configure("TSpinbox", fieldbackground=t["entry_bg"],
-                    background=t["card"])
+        for st in ("TEntry", "TSpinbox", "TCombobox"):
+            s.configure(st, fieldbackground=t["entry_bg"],
+                        foreground=t["entry_fg"], insertcolor=t["fg"],
+                        background=t["card"], arrowcolor=t["fg"],
+                        selectbackground=t["sel"], selectforeground=t["fg"])
+        s.map("TCombobox",
+              fieldbackground=[("readonly", t["entry_bg"])],
+              foreground=[("readonly", t["entry_fg"])],
+              selectbackground=[("readonly", t["entry_bg"])],
+              selectforeground=[("readonly", t["entry_fg"])])
         s.configure("Treeview", background=t["entry_bg"],
                     fieldbackground=t["entry_bg"], foreground=t["fg"],
                     rowheight=max(20, int(24 * u)))
@@ -128,9 +137,9 @@ class App(object):
 
         self.root.configure(background=t["bg"])
         self.opts = {
-            "entry": {"bg": t["entry_bg"], "fg": t["entry_fg"],
-                      "insertbackground": t["fg"], "relief": "flat",
-                      "font": font_base},
+            # ttk-виджеты (Entry/Combobox/Spinbox) не принимают bg/fg —
+            # цвета заданы стилями выше; здесь только шрифт
+            "entry": {"font": font_base},
             "log": {"bg": t["log_bg"], "fg": t["log_fg"], "font":
                     ("Consolas", max(8, int(9 * u)))},
         }
@@ -259,7 +268,7 @@ class App(object):
         self.v_fps = tk.IntVar(value=self.cfg["fps"])
         self.v_quality = tk.IntVar(value=self.cfg["quality"])
         self.v_scale = tk.DoubleVar(value=self.cfg["scale"])
-        self.v_monitor = tk.IntVar(value=self.cfg["monitor_index"])
+        self.v_monitor = tk.StringVar(value=str(self.cfg["monitor_index"]))
         self.v_capture_all = tk.BooleanVar(value=self.cfg["capture_all"])
         self.v_cursor = tk.BooleanVar(value=self.cfg["send_cursor"])
         self.v_autocon = tk.BooleanVar(value=self.cfg["auto_connect"])
@@ -336,7 +345,7 @@ class App(object):
             "fps": int(self.v_fps.get()),
             "quality": int(self.v_quality.get()),
             "scale": float(self.v_scale.get()),
-            "monitor_index": int(self.v_monitor.get() or 1),
+            "monitor_index": self._monitor_from_combo(),
             "capture_all": bool(self.v_capture_all.get()),
             "send_cursor": bool(self.v_cursor.get()),
             "auto_connect": bool(self.v_autocon.get()),
@@ -704,8 +713,7 @@ class App(object):
         vals = ["№%d  %dx%d  (%s)" % (m.index, m.width, m.height, m.name)
                 for m in mons] or ["№1 (не удалось определить)"]
         self.cb_monitor["values"] = vals
-        idx = min(max(1, int(self.v_monitor.get() or 1)), len(vals))
-        self.v_monitor.set(idx)
+        idx = min(max(1, self._monitor_from_combo()), len(vals))
         self.cb_monitor.current(idx - 1)
         # дополнить комбобоксы адресами
         ips = [ip for _, ip in nettest.local_ipv4_addresses()]
@@ -713,11 +721,9 @@ class App(object):
         self.cb_chost["values"] = ips
 
     def _monitor_from_combo(self):
-        v = self.v_monitor.get()
-        try:
-            return int(v)
-        except (TypeError, ValueError):
-            return 1
+        # в комбобоксе текст вида "№2  1920x1080  (имя)" или просто "2"
+        m = re.search(r"\d+", str(self.v_monitor.get()))
+        return int(m.group()) if m else 1
 
     # ------------------------------------------------ start/stop --
     def toggle_server(self):
