@@ -103,6 +103,11 @@ def clean():
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):  # кириллица в консоли CI (cp1252)
+        try:
+            stream.reconfigure(errors="replace")
+        except Exception:
+            pass
     ap = argparse.ArgumentParser(description="Сборка ScreenCastETH (PyInstaller)")
     ap.add_argument("--gui-only", action="store_true",
                     help="не собирать консольную версию")
